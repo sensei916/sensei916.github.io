@@ -306,3 +306,12 @@ body.rvc-downloading :is(#rvc-model-gallery, #rvc-trained-model-gallery) :is(.rv
   content-visibility: auto;
   contain-intrinsic-size: auto 118px;
 }
+
+/* Keep the authorized EVA label legible against the selected theme surface. */
+html[data-ui] body[data-page="rvc"] #rvc-collection-nav [data-collection-id="eva"][aria-selected="true"] {
+  background: var(--v3-ink, #25252b) !important;
+  color: var(--v3-bg, #fff) !important;
+}
+html[data-ui] body[data-page="rvc"] #rvc-collection-nav [data-collection-id="eva"][aria-selected="true"] > span {
+  color: inherit !important;
+}

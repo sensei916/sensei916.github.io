@@ -40,6 +40,7 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from app.audio_activity import suppress_silent_synthesis
 from app.audio_dynamics import apply_dynamics, apply_static_gain
+from app.eva_catalog import EVA_COLLECTION_ID, approved_eva_checkpoint
 from app.inference_errors import PitchExtractionError
 from app.diagnostics import capture_job, configured_root
 from app.speech_runtime import ENGINE as SPEECH_ENGINE, render_speech, speech_profile, speech_status
@@ -357,6 +358,17 @@ def scan_models() -> list[dict]:
                 except (OSError, ValueError):
                     meta = {}
                 break
+        is_eva = meta.get("collectionId") == EVA_COLLECTION_ID
+        if is_eva:
+            if not approved_eva_checkpoint(model_id, pth, meta):
+                continue
+            # The published digest must belong to the same file conversion
+            # will select, not another mounted checkpoint with a duplicate ID.
+            try:
+                if find_model_path(model_id) != pth.resolve():
+                    continue
+            except (OSError, RvcServiceError):
+                continue
         sample_rate = meta.get("sampleRate")
         results.append({
             "id": model_id,
@@ -365,13 +377,14 @@ def scan_models() -> list[dict]:
             "description": str(meta.get("description") or ""),
             "tags": meta.get("tags") if isinstance(meta.get("tags"), list) else [],
             "collectionId": str(meta.get("collectionId") or ""),
-            "collectionName": str(meta.get("collectionName") or ""),
+            "collectionName": "EVA" if is_eva else str(meta.get("collectionName") or ""),
             "hasIndex": index.is_file(),
             "speechProfile": {k:v for k,v in speech_profile(model_id).items() if k in {"enabled", "engine", "engineRevision", "sha256", "hearing"}},
             "license": str(meta.get("license") or "unverified"),
             "source": str(meta.get("source") or ""),
             "modelVersion": str(meta.get("modelVersion") or ""),
             "trained": meta.get("trained") is True,
+            **({"evaAuthorized": True} if is_eva else {}),
             "createdAt": str(meta.get("createdAt") or ""),
             "file": str(relative).replace("\\", "/"),
             **({"sampleRate": sample_rate} if sample_rate in {32000, 40000, 48000} else {}),

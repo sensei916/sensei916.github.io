@@ -137,6 +137,12 @@
       stepModelHint: "选择分区与声线。",
       searchPlaceholder: "搜索角色…",
       modelEmpty: "没有找到匹配的角色。换个关键词试试。",
+      evaCollection: "EVA · 授权音色",
+      evaChecking: "正在检查云端的 EVA 音色。",
+      evaUnavailable: "暂时连不上云端音色目录。稍后刷新页面再试。",
+      evaOnDevice: "EVA 音色仅在云端可用，请切换到「云端 RVC」。",
+      evaEmpty: "暂未上架有授权的 EVA 音色。通过授权核验并上架后会显示在这里。",
+      evaSearchEmpty: "没有匹配的 EVA 音色，试试其他关键词。",
       modelCatalogTitle: "角色声音库",
       modelInstalled: "已就绪",
       modelPick: "已选择",
@@ -273,6 +279,12 @@
       stepModelHint: "Choose a collection first, then select a voice. Search stays inside the active collection.",
       searchPlaceholder: "Search voices…",
       modelEmpty: "No matching voice. Try another keyword.",
+      evaCollection: "EVA · Authorized voices",
+      evaChecking: "Checking the cloud catalog for EVA voices.",
+      evaUnavailable: "The cloud voice catalog is unavailable. Reload this page to try again later.",
+      evaOnDevice: "EVA voices are cloud-only. Switch to Cloud RVC to use them.",
+      evaEmpty: "No authorized EVA voices have been published yet. They will appear here after approval and installation.",
+      evaSearchEmpty: "No EVA voices match this search. Try another keyword.",
       modelCatalogTitle: "Voice library",
       modelInstalled: "Ready",
       modelPick: "Selected",
@@ -4110,6 +4122,38 @@
     mika: 32000,
   });
 
+  const EVA_COLLECTION_ID = "eva";
+  // Only the successful cloud catalog reader can mark a model. Static and
+  // local-import JSON cannot set this property, even with identical fields.
+  const PUBLISHED_EVA_VOICE = Symbol("published EVA voice");
+
+  function isApprovedEvaCloudRow(row) {
+    if (row?.collectionId !== EVA_COLLECTION_ID || row.evaAuthorized !== true
+      || row.trained !== false || /^trained-/u.test(row.id)
+      || typeof row.modelVersion !== "string" || !/^(?:sha256:)?[a-f0-9]{64}$/iu.test(row.modelVersion)
+      || typeof row.license !== "string" || !row.license.trim() || row.license.length > 120
+      || /^(unverified|unknown|other|none|unlicensed|user-provided-authorized-audio)$/iu.test(row.license.trim())
+      || typeof row.source !== "string" || row.source.length > 500) return false;
+    try {
+      const source = new URL(row.source);
+      return source.protocol === "https:" && !source.username && !source.password && !!source.hostname;
+    } catch {
+      return false;
+    }
+  }
+
+  function isUsableEvaVoice(model) {
+    return model?.[PUBLISHED_EVA_VOICE] === true && state.inferenceMode === "official"
+      && state.engineReady === true && state.evaCatalogState === "loaded";
+  }
+
+  function evaPickerMessage(searchActive = false) {
+    if (state.inferenceMode !== "official") return t("evaOnDevice");
+    if (state.evaCatalogState === "checking") return t("evaChecking");
+    if (state.engineReady !== true || state.evaCatalogState !== "loaded") return t("evaUnavailable");
+    return t(searchActive && state.catalog.some(isUsableEvaVoice) ? "evaSearchEmpty" : "evaEmpty");
+  }
+
   function normalizeCharacterRuntimeConfig(model) {
     if (!model || String(model.id || "").startsWith("own:")) return model;
     const tags = Array.isArray(model.tags) ? model.tags : [];
@@ -4153,6 +4197,7 @@
     engineReady: null,
     engineInfo: null,
     cloudProbe: null,
+    evaCatalogState: "checking",
     busy: false,
     selectedModelId: "hoshino",
     audio: null, // { file, buffer, float32, sampleRate, name, duration }
@@ -5465,8 +5510,14 @@
   }
 
   function collectionDefinitions() {
-    const definitions = new Map();
+    const definitions = new Map([
+      [EVA_COLLECTION_ID, { id: EVA_COLLECTION_ID, name: t("evaCollection"), custom: false, count: 0 }],
+    ]);
     state.catalog.forEach((model) => {
+      if (model.collectionId === EVA_COLLECTION_ID) {
+        if (isUsableEvaVoice(model)) definitions.get(EVA_COLLECTION_ID).count += 1;
+        return;
+      }
       const name = cleanCollectionName(model.collectionName) || (model.trained === true ? "我的训练模型" : "其他角色");
       if (isRemovedCollection(name)) return;
       const id = String(model.collectionId || (model.trained === true ? trainedCollectionId(name) : "other"));
@@ -5486,6 +5537,7 @@
       if (!definitions.has(id)) definitions.set(id, { id, name, custom: true, count: 0 });
     });
     const priority = new Map([
+      [EVA_COLLECTION_ID, -1],
       ["blue-archive", 0],
       ["jujutsu-kaisen", 1],
       ["other", 2],
@@ -5517,7 +5569,9 @@
     const definitions = collectionDefinitions();
     if (!definitions.some((collection) => collection.id === state.activeCollectionId)) {
       const selectedModel = getSelectedModel();
-      state.activeCollectionId = selectedModel?.collectionId || definitions[0]?.id || "other";
+      state.activeCollectionId = selectedModel?.collectionId
+        || definitions.find((collection) => collection.id !== EVA_COLLECTION_ID)?.id
+        || EVA_COLLECTION_ID;
     }
     nav.innerHTML = "";
     definitions.forEach((collection) => {
@@ -5586,6 +5640,7 @@
         <p class="mt-2 line-clamp-2 text-xs leading-5 text-muted">${escapeHtml(state.lang === "en" ? m.descriptionEn || m.description || "" : m.description || "")}</p>
       `;
       card.addEventListener("click", () => {
+        if (m.collectionId === EVA_COLLECTION_ID && !isUsableEvaVoice(m)) return;
         state.selectedModelId = m.id;
         applyCharacterPitch(m);
         renderModelGallery();
@@ -5800,6 +5855,7 @@
     const directory = getSchoolsDirectory();
     const filtered = state.catalog.filter((m) => {
       if (String(m.collectionId || "other") !== state.activeCollectionId) return false;
+      if (m.collectionId === EVA_COLLECTION_ID && !isUsableEvaVoice(m)) return false;
       if (selectedSchool && directory?.schoolFor?.(m) !== selectedSchool) return false;
       if (!searchVal) return true;
       return (
@@ -5818,7 +5874,9 @@
       container.innerHTML = "";
       if (trainedContainer) trainedContainer.innerHTML = "";
       if (emptyEl) {
-        emptyEl.textContent = state.lang === "en"
+        emptyEl.textContent = state.activeCollectionId === EVA_COLLECTION_ID
+          ? evaPickerMessage(Boolean(searchVal))
+          : state.lang === "en"
           ? searchVal
             ? `No matching voice for “${searchVal}” in this collection.`
             : activeCollection?.custom
@@ -6654,7 +6712,9 @@
   }
 
   function displayMetadataForRemote(remote) {
-    const local = state.catalog.find((item) => item.id === remote.id) || EMBEDDED_RVC_CATALOG.find((item) => item.id === remote.id);
+    // A previously published EVA entry is not a fallback source of approval.
+    const matchingLocal = (item) => item.id === remote.id && item.collectionId !== EVA_COLLECTION_ID;
+    const local = state.catalog.find(matchingLocal) || EMBEDDED_RVC_CATALOG.find(matchingLocal);
     const remoteLicense = typeof remote.license === "string" ? remote.license : "unverified";
     const license = remoteLicense !== "unverified" ? remoteLicense : (local?.license || "unverified");
     const remoteTags = Array.isArray(remote.tags) && remote.tags.length ? remote.tags : (local?.tags || []);
@@ -6680,6 +6740,7 @@
 
   async function refreshOfficialService(catalogReady) {
     if (state.cloudProbe) return state.cloudProbe;
+    state.evaCatalogState = "checking";
     state.cloudProbe = (async () => {
       try {
         const statusUrl = new URL(OFFICIAL_RVC_STATUS_ENDPOINT, window.location.href);
@@ -6687,30 +6748,51 @@
         const status = await fetchJsonWithRetry(statusUrl.href, CLOUD_STATUS_TIMEOUT_MS);
         state.engineReady = status?.ready === true;
         state.engineInfo = state.engineReady ? status : null;
-        if (!state.engineReady) return false;
+        if (!state.engineReady) {
+          state.evaCatalogState = "unavailable";
+          return false;
+        }
         const payload = await fetchJsonWithRetry(OFFICIAL_RVC_MODELS_ENDPOINT, CLOUD_MODELS_TIMEOUT_MS)
           .catch(error => {
             console.warn("Cloud RVC model list was unavailable", error);
             return null;
           });
-        const models = Array.isArray(payload?.models)
+        const catalogAvailable = Array.isArray(payload?.models) && payload.catalogAvailable !== false;
+        const models = catalogAvailable
           ? payload.models.filter((model) => model && /^[A-Za-z0-9_-]{1,64}$/u.test(String(model.id || "")))
+            .filter((model) => model.collectionId !== EVA_COLLECTION_ID || isApprovedEvaCloudRow(model))
           : [];
         if (!models.length) {
+          const wasEva = getSelectedModel()?.[PUBLISHED_EVA_VOICE] === true;
+          state.catalog = state.catalog.filter((model) => !model[PUBLISHED_EVA_VOICE]);
+          if (wasEva) state.selectedModelId = "";
+          state.evaCatalogState = catalogAvailable ? "loaded" : "unavailable";
           // A healthy service with a delayed optional model-list response can
           // still convert any bundled model. Keep the cached catalog usable.
           return true;
         }
         await catalogReady;
-        state.catalog = models.map(displayMetadataForRemote);
+        state.evaCatalogState = "loaded";
+        const previouslySelectedEva = getSelectedModel()?.[PUBLISHED_EVA_VOICE] === true;
+        state.catalog = models.map((remote) => {
+          const model = displayMetadataForRemote(remote);
+          if (remote.collectionId === EVA_COLLECTION_ID) {
+            model[PUBLISHED_EVA_VOICE] = true;
+            model.supportsDevice = false;
+            model.chunks = [];
+          }
+          return model;
+        });
         if (!state.catalog.some((model) => model.id === state.selectedModelId)) {
-          state.selectedModelId = state.catalog[0].id;
+          state.selectedModelId = previouslySelectedEva ? "" :
+            (state.catalog.find((model) => !model[PUBLISHED_EVA_VOICE])?.id || "");
         }
         return true;
       } catch (error) {
         console.warn("Cloud RVC service probe was inconclusive", error);
         state.engineReady = null;
         state.engineInfo = null;
+        state.evaCatalogState = "unavailable";
         return null;
       }
     })();
@@ -6718,6 +6800,14 @@
       return await state.cloudProbe;
     } finally {
       state.cloudProbe = null;
+      if (state.evaCatalogState !== "loaded") {
+        // A cached listing is not permission or availability for this session.
+        const wasEva = getSelectedModel()?.[PUBLISHED_EVA_VOICE] === true;
+        state.catalog = state.catalog.filter((model) => !model[PUBLISHED_EVA_VOICE]);
+        if (wasEva) state.selectedModelId = "";
+      }
+      // While the initial bundled load is pending, initCatalog renders both.
+      if (!catalogReady) renderModelGallery();
     }
   }
 
@@ -6750,6 +6840,13 @@
     const selectedModel = state.catalog.find((m) => m.id === state.selectedModelId);
     if (!selectedModel) {
       if (statusEl) statusEl.textContent = t("missingModel");
+      if (convertBtn) convertBtn.disabled = true;
+      if (convertLabel) convertLabel.textContent = t("convert");
+      return;
+    }
+
+    if (selectedModel[PUBLISHED_EVA_VOICE] && !isUsableEvaVoice(selectedModel)) {
+      if (statusEl) statusEl.textContent = evaPickerMessage();
       if (convertBtn) convertBtn.disabled = true;
       if (convertLabel) convertLabel.textContent = t("convert");
       return;
@@ -7041,6 +7138,7 @@
     } else {
       checkCacheStatus();
     }
+    if (state.activeCollectionId === EVA_COLLECTION_ID) renderModelGallery();
     renderAudioMode();
     updateStatusDisplay();
   }
@@ -7228,7 +7326,8 @@
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data.models) && data.models.length > 0) {
-          state.catalog = data.models.map(normalizeCharacterRuntimeConfig);
+          state.catalog = data.models.filter((model) => model.collectionId !== EVA_COLLECTION_ID)
+            .map(normalizeCharacterRuntimeConfig);
         }
         if (data.baseModels) {
           state.baseModels = data.baseModels;
@@ -8816,6 +8915,11 @@
   }
 
   async function runRvcInference() {
+    const selectedVoice = getSelectedModel();
+    if (selectedVoice?.[PUBLISHED_EVA_VOICE] && !isUsableEvaVoice(selectedVoice)) {
+      showToast(evaPickerMessage());
+      return false;
+    }
     if (chorusController?.isEnabled()) return chorusController.convert();
     const localButton = document.getElementById("rvc-song-local-fallback");
     if (localButton) localButton.hidden = false;
@@ -9952,7 +10056,7 @@
   // freeze1: a tab left open (or a browser that keeps an old copy of the page)
   // keeps running an old rvc.js. Compare with the published build and reload
   // once onto a cache-busted URL; never while a conversion is running.
-  const RVC_BUILD = "20261114-mobile3";
+  const RVC_BUILD = "20261209-eva-picker1";
   async function checkRvcBuild({ reason = "boot" } = {}) {
     let remote = "";
     try {
