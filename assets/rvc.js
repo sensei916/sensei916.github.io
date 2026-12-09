@@ -8915,15 +8915,14 @@
   }
 
   async function runRvcInference() {
-    const selectedVoice = getSelectedModel();
-    if (selectedVoice?.[PUBLISHED_EVA_VOICE] && !isUsableEvaVoice(selectedVoice)) {
+    const selectedModel = state.catalog.find((model) => model.id === state.selectedModelId);
+    if (selectedModel?.collectionId === "eva" && !isUsableEvaVoice(selectedModel)) {
       showToast(evaPickerMessage());
       return false;
     }
     if (chorusController?.isEnabled()) return chorusController.convert();
     const localButton = document.getElementById("rvc-song-local-fallback");
     if (localButton) localButton.hidden = false;
-    const selectedModel = state.catalog.find((model) => model.id === state.selectedModelId);
     if (selectedModel && String(selectedModel.id).startsWith(OWN_MODEL_PREFIX)) {
       return runWebRvcInference();
     }
