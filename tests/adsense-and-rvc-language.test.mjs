@@ -43,5 +43,8 @@ test("RVC follows the shared language event and localizes its own controls", asy
   assert.match(source, /querySelectorAll\("\[data-rvc-i18n-placeholder\]"\)/u);
   assert.match(html, /data-rvc-i18n="modeOfficialTitle"/u);
   assert.match(html, /data-rvc-i18n="sourceTts"/u);
-  assert.match(html, /assets\/rvc\.js\?v=20261114-mobile3/u);
+  const { version } = JSON.parse(await readFile(new URL("assets/rvc-version.json", root), "utf8"));
+  assert.match(version, /^\d{8}-[\w.-]+$/u);
+  const clientScripts = [...html.matchAll(/<script\b[^>]*\bsrc="assets\/rvc\.js\?v=([^"&]+)"/gu)];
+  assert.deepEqual(clientScripts.map((script) => script[1]), [version]);
 });

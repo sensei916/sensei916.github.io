@@ -198,7 +198,10 @@ test("RVC page starts neutral and public voices prefer the cloud engine", async 
   assert.doesNotMatch(workerSource, /finalAudio = applyHarmonicAirAndWarmth/u);
   assert.match(workerSource, /finalAudio = normalizeOutputPeak\(finalAudio\)/u);
   assert.match(workerSource, /finalAudio = suppressDetectedHarshBursts\(finalAudio, finalSr, burstDiagnostics\)/u);
-  assert.match(page, /assets\/rvc\.js\?v=20261114-mobile3/u);
+  const { version } = JSON.parse(await readFile(new URL("assets/rvc-version.json", root), "utf8"));
+  assert.match(version, /^\d{8}-[\w.-]+$/u);
+  const clientScripts = [...page.matchAll(/<script\b[^>]*\bsrc="assets\/rvc\.js\?v=([^"&]+)"/gu)];
+  assert.deepEqual(clientScripts.map((script) => script[1]), [version]);
   assert.match(page, /id="rvc-rms-mix"[^>]*value="0\.5"/u);
   assert.match(client, /rvc-filter-radius"\)\?\.value \|\| "0"/u);
   assert.match(client, /function runOfficialRvcInference\(\{ allowDeviceFallback = false, allowCoverFallback = false, endpointCandidates \} = \{\}\)/u);
