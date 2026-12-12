@@ -4123,6 +4123,31 @@
   });
 
   const EVA_COLLECTION_ID = "eva";
+  const EVA_DEVICE_ID = "eva-device";
+  const EVA_SOURCE = "YASIX/Ayanami_Rei_1995_2007-2009_RVCv2";
+  const EVA_REVISION = "eaaeaf7f9796919c70a8af225355f9f395eeea29";
+  const evaVoices = [
+    {
+      id: "own:eva-rei-nge", name: "绫波丽", nameEn: "Rei Ayanami", avatarText: "丽",
+      aliases: ["綾波レイ", "绫波零", "ayanami rei"], archive: "Ayanami_Rei_NGE_fs.zip",
+      checkpoint: "1_Ayanami_Rei_NGE3.pth", size: 69704146,
+      sha256: "b08acfe3fe568adffc0d35088f49366500ca94cbab82cad1f194df28893050d1",
+    },
+    {
+      id: "own:eva-asuka-reb", name: "明日香", nameEn: "Asuka Langley", avatarText: "香",
+      aliases: ["アスカ", "惣流", "式波"], archive: "ASUKA.zip",
+      checkpoint: "Asuka_reb_e320_s6400.pth", size: 92882705,
+      sha256: "388cc029dd1ba71c0c1959046cd8e366c23fc564a9f009b9c4631dace3c00c5f",
+    },
+    {
+      id: "own:eva-misato-v1", name: "葛城美里", nameEn: "Misato Katsuragi", avatarText: "美里",
+      aliases: ["葛城ミサト", "katsuragi misato"], archive: "Misato_v1_200epochs.zip",
+      checkpoint: "Misato_v1.pth", size: 85627515,
+      sha256: "684ffe58cd6d20f83edaa3014e4f65abe923e4fccee27739a747ff8a6766d6d2",
+    },
+  ];
+  const evaDeviceCacheKey = voice => `eva-device:${voice.sha256}.onnx`;
+  const evaDeviceVoice = model => evaVoices.find(voice => voice.id === model?.id && model.collectionId === EVA_DEVICE_ID);
   // Only the successful cloud catalog reader can mark a model. Static and
   // local-import JSON cannot set this property, even with identical fields.
   const PUBLISHED_EVA_VOICE = Symbol("published EVA voice");
@@ -4378,6 +4403,8 @@
   }
 
   function characterModelCacheKey(model) {
+    const eva = evaDeviceVoice(model);
+    if (eva) return evaDeviceCacheKey(eva);
     const id = String(model?.id || "character");
     return id.startsWith("own:")
       ? `${id}.onnx`
@@ -4888,7 +4915,7 @@
   // receives one transferred ArrayBuffer, so scrolling the character gallery
   // during a download no longer competes with 20 MB copies, SHA-256 hashing,
   // IndexedDB serialisation and a 360 MB Blob build.
-  const MODEL_FETCH_WORKER_URL = "assets/rvc-engine/model-fetch.worker.js?v=20261209-eva-picker1";
+  const MODEL_FETCH_WORKER_URL = "assets/rvc-engine/model-fetch.worker.js?v=20261212-eva1";
   const MODEL_FETCH = { progressMs: 250, probeMs: 7000, connectMs: 12000, inactivityMs: 15000, quietHintMs: 6000 };
   let modelFetchWorker = null;
   let modelFetchBroken = false;
@@ -5097,6 +5124,12 @@
   // worker keeps nothing in memory and transfers nothing back.
   async function loadModelAuto(modelConfig, name, displayName, mimeType, onProgress, options = {}) {
     const signal = options.signal;
+    if (evaDeviceVoice(modelConfig)) {
+      const file = await getCachedItem(name);
+      if (!(file instanceof Blob)) throw new Error(l("本机音色已清除，请重新添加", "Add this voice again after clearing storage."));
+      onProgress?.(file.size, file.size, 1, 1, true, l("本机音色已就绪", "On-device voice ready"));
+      return file;
+    }
     const fetchChunks = resolveModelChunks(modelConfig, name);
     if (fetchChunks) {
       try {
@@ -5511,9 +5544,11 @@
 
   function collectionDefinitions() {
     const definitions = new Map([
+      [EVA_DEVICE_ID, { id: EVA_DEVICE_ID, name: l("EVA · 本机", "EVA · On device"), custom: false, count: evaVoices.length }],
       [EVA_COLLECTION_ID, { id: EVA_COLLECTION_ID, name: t("evaCollection"), custom: false, count: 0 }],
     ]);
     state.catalog.forEach((model) => {
+      if (evaDeviceVoice(model)) return;
       if (model.collectionId === EVA_COLLECTION_ID) {
         if (isUsableEvaVoice(model)) definitions.get(EVA_COLLECTION_ID).count += 1;
         return;
@@ -5537,6 +5572,7 @@
       if (!definitions.has(id)) definitions.set(id, { id, name, custom: true, count: 0 });
     });
     const priority = new Map([
+      [EVA_DEVICE_ID, -2],
       [EVA_COLLECTION_ID, -1],
       ["blue-archive", 0],
       ["jujutsu-kaisen", 1],
@@ -5642,6 +5678,10 @@
       card.addEventListener("click", () => {
         if (m.collectionId === EVA_COLLECTION_ID && !isUsableEvaVoice(m)) return;
         state.selectedModelId = m.id;
+        if (evaDeviceVoice(m)) {
+          state.autoLocalFallback = false;
+          setInferenceMode("local");
+        }
         applyCharacterPitch(m);
         renderModelGallery();
         syncSpeechControls();
@@ -5852,6 +5892,7 @@
       console.error("renderSchoolBrowser failed", e);
     }
     const activeCollection = selectedCollectionDefinition();
+    const availableDownloads = renderEvaDownloads(searchVal);
     const directory = getSchoolsDirectory();
     const filtered = state.catalog.filter((m) => {
       if (String(m.collectionId || "other") !== state.activeCollectionId) return false;
@@ -5887,7 +5928,7 @@
             : activeCollection?.custom
               ? `“${activeCollection.name}”分区已创建。训练新模型时选择这个分区，完成后角色会自动出现在这里。`
               : "当前分区还没有角色。";
-        emptyEl.classList.remove("hidden");
+        emptyEl.classList.toggle("hidden", Boolean(availableDownloads));
       }
       if (trainedSection) trainedSection.classList.add("hidden");
       return;
@@ -6774,6 +6815,7 @@
         await catalogReady;
         state.evaCatalogState = "loaded";
         const previouslySelectedEva = getSelectedModel()?.[PUBLISHED_EVA_VOICE] === true;
+        const localVoices = state.catalog.filter(model => model.id.startsWith("own:"));
         state.catalog = models.map((remote) => {
           const model = displayMetadataForRemote(remote);
           if (remote.collectionId === EVA_COLLECTION_ID) {
@@ -6782,7 +6824,7 @@
             model.chunks = [];
           }
           return model;
-        });
+        }).concat(localVoices);
         if (!state.catalog.some((model) => model.id === state.selectedModelId)) {
           state.selectedModelId = previouslySelectedEva ? "" :
             (state.catalog.find((model) => !model[PUBLISHED_EVA_VOICE])?.id || "");
@@ -6873,7 +6915,7 @@
       if (convertLabel) convertLabel.textContent = t("convert");
       return;
     }
-    const deviceAudioLimit = isOwnModel ? LOCAL_MAX_AUDIO_SECONDS : DEVICE_FALLBACK_MAX_AUDIO_SECONDS;
+    const deviceAudioLimit = isOwnModel && !evaDeviceVoice(selectedModel) ? LOCAL_MAX_AUDIO_SECONDS : DEVICE_FALLBACK_MAX_AUDIO_SECONDS;
     if (usesBrowserInference && !deviceCover && state.audio.duration > deviceAudioLimit) {
       if (statusEl) statusEl.textContent = state.lang === "en"
         ? isOwnModel
@@ -7241,6 +7283,112 @@
 
   const OWN_MODEL_PREFIX = "own:";
 
+  let installingEva = false;
+  function addDeviceVoice(voice) {
+    if (state.catalog.some(model => model.id === voice.id)) return;
+    state.catalog.push({
+      id: voice.id, name: voice.name, nameEn: voice.nameEn, aliases: voice.aliases,
+      avatarText: voice.avatarText, collectionId: EVA_DEVICE_ID, collectionName: "EVA · 本机",
+      tags: ["EVA", "女声"], sampleRate: 40000, rvcVersion: "v2", defaultPitch: 0,
+      description: "本机 RVC v2 · 40 kHz", descriptionEn: "On-device RVC v2 · 40 kHz",
+    });
+  }
+
+  async function downloadEvaArchive(voice) {
+    for (const host of ["huggingface.co", "hf-mirror.com"]) {
+      const controller = new AbortController();
+      let timer = setTimeout(() => controller.abort(), 12000);
+      try {
+        const response = await fetch(`https://${host}/${EVA_SOURCE}/resolve/${EVA_REVISION}/${voice.archive}`,
+          { signal: controller.signal, credentials: "omit" });
+        if (!response.ok) continue;
+        clearTimeout(timer);
+        timer = setTimeout(() => controller.abort(), 240000);
+        const archive = await response.blob();
+        if (archive.size === voice.size) return archive;
+      } catch { /* Try the other host, then offer local import. */ }
+      finally { clearTimeout(timer); }
+    }
+    throw new Error(l("下载失败，可从模型来源下载后导入 ZIP。", "Download failed. Import the ZIP from the model source."));
+  }
+
+  async function installEva(voice, file) {
+    if (installingEva || state.busy) return;
+    installingEva = true;
+    const panel = document.getElementById("rvc-eva-device");
+    const status = panel.querySelector("[data-eva-status]");
+    renderEvaDownloads();
+    let worker;
+    try {
+      status.textContent = l(`正在下载${voice.name}…`, `Downloading ${voice.nameEn}…`);
+      const archive = file || await downloadEvaArchive(voice);
+      if (archive.size !== voice.size) throw new Error(voice.archive);
+      status.textContent = l("正在校验并转换本机模型…", "Verifying and converting the model…");
+      worker = new Worker(new URL("assets/rvc-engine/inference.worker.js?v=20261212-eva1", location.href), { type: "module" });
+      const model = await withDeadline(new Promise((resolve, reject) => {
+        worker.onerror = () => reject(new Error("Worker"));
+        worker.onmessage = ({ data }) => {
+          if (data.type === "EVA_READY") resolve(data.model);
+          if (data.type === "ERROR") reject(new Error(data.error));
+        };
+        worker.postMessage({ type: "IMPORT_EVA", archive, sha256: voice.sha256, checkpoint: voice.checkpoint });
+      }), 180000, () => new Error("Timeout"));
+      if (!(await setCachedItem(evaDeviceCacheKey(voice), model))) {
+        throw new Error(l("本机存储空间不足或不可用", "Browser storage unavailable or full"));
+      }
+      addDeviceVoice(voice);
+      if (state.activeCollectionId === EVA_DEVICE_ID && !state.busy) {
+        state.selectedModelId = voice.id;
+        state.autoLocalFallback = false;
+        setInferenceMode("local");
+      }
+      status.textContent = l(`${voice.name}已添加到本机。`, `${voice.nameEn} added to this device.`);
+    } catch (error) {
+      status.textContent = l(`添加失败：${error.message}。请选择 ${voice.archive}`, `Unable to add voice: ${error.message}. Choose ${voice.archive}`);
+    } finally {
+      worker?.terminate();
+      installingEva = false;
+      renderModelGallery();
+    }
+  }
+
+  function renderEvaDownloads(query = "") {
+    const panel = document.getElementById("rvc-eva-device");
+    if (!panel) return;
+    panel.hidden = state.activeCollectionId !== EVA_DEVICE_ID;
+    if (panel.hidden) return;
+    const choices = panel.querySelector("[data-eva-choices]");
+    const input = panel.querySelector("[data-eva-file]");
+    choices.replaceChildren();
+    for (const voice of evaVoices) {
+      if (state.catalog.some(model => model.id === voice.id)) continue;
+      if (![voice.name, voice.nameEn, ...voice.aliases, "eva"].some(value => value.toLowerCase().includes(query))) continue;
+      const row = document.createElement("div");
+      row.className = "flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line p-3 text-sm";
+      const label = document.createElement("strong");
+      label.textContent = voiceName(voice);
+      row.append(label);
+      const size = Math.ceil(voice.size / 1048576);
+      const action = (text, click) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "min-h-10 px-2 font-bold text-brand";
+        button.textContent = text;
+        button.disabled = installingEva;
+        button.onclick = click;
+        row.append(button);
+      };
+      action(l(`添加 · ${size} MB`, `Add · ${size} MB`), () => installEva(voice));
+      action(l("导入 ZIP", "Import ZIP"), () => {
+        input.value = "";
+        input.onchange = () => { if (input.files[0]) installEva(voice, input.files[0]); };
+        input.click();
+      });
+      choices.append(row);
+    }
+    return choices.childElementCount;
+  }
+
   async function listOwnModels() {
     try {
       const db = await openModelDB();
@@ -7270,10 +7418,13 @@
   }
 
   async function loadOwnModelsFromDB() {
+    for (const voice of evaVoices) {
+      if (await getCachedItem(evaDeviceCacheKey(voice)) instanceof Blob) addDeviceVoice(voice);
+    }
     const own = await listOwnModels();
     if (!own.length) return;
-    const base = state.catalog.filter((m) => !m.id.startsWith(OWN_MODEL_PREFIX));
-    const ownItems = own.map((o) => ({
+    const base = state.catalog.filter((m) => !m.id.startsWith(OWN_MODEL_PREFIX) || evaDeviceVoice(m));
+    const ownItems = own.filter(o => !base.some(m => m.id === OWN_MODEL_PREFIX + o.id)).map((o) => ({
       id: `${OWN_MODEL_PREFIX}${o.id}`,
       name: `${o.id}（我的模型）`,
       avatarText: "自训",
@@ -7327,7 +7478,7 @@
         const data = await res.json();
         if (Array.isArray(data.models) && data.models.length > 0) {
           state.catalog = data.models.filter((model) => model.collectionId !== EVA_COLLECTION_ID)
-            .map(normalizeCharacterRuntimeConfig);
+            .map(normalizeCharacterRuntimeConfig).concat(state.catalog.filter(evaDeviceVoice));
         }
         if (data.baseModels) {
           state.baseModels = data.baseModels;
@@ -7339,14 +7490,10 @@
   }
 
   async function initCatalog() {
-    const catalogReady = loadBundledCatalog();
+    const catalogReady = loadBundledCatalog().then(loadOwnModelsFromDB).then(renderModelGallery)
+      .catch(error => console.warn("Local catalog unavailable", error));
     const cloudReady = refreshOfficialService(catalogReady);
     await Promise.all([catalogReady, cloudReady]);
-    try {
-      await loadOwnModelsFromDB();
-    } catch (e) {
-      console.warn("loadOwnModelsFromDB failed", e);
-    }
     try {
       renderModelGallery();
     } catch (e) {
@@ -7397,6 +7544,7 @@
   }
 
   function audioDurationLimit(mode, modelId = "") {
+    if (String(modelId).startsWith("own:eva-") && evaVoices.some(voice => voice.id === modelId)) return DEVICE_FALLBACK_MAX_AUDIO_SECONDS;
     if (String(modelId).startsWith("own:")) return LOCAL_MAX_AUDIO_SECONDS;
     return mode === "local" ? DEVICE_FALLBACK_MAX_AUDIO_SECONDS : MAX_AUDIO_SECONDS;
   }
@@ -7897,7 +8045,7 @@
       // 1. Dynamic import of rvc-web-runtime
       updateStatusDisplay(l(" 正在初始化本地推理引擎..."," Initializing the on-device engine\u2026"));
       const runtimeModule = await withDeadline(
-        import(new URL("assets/rvc-engine/rvc-web-runtime.js?v=20261114-mobile3", window.location.href).href),
+        import(new URL("assets/rvc-engine/rvc-web-runtime.js?v=20261212-eva1", window.location.href).href),
         RVC_STALL.importMs,
         stageStall("engine-import", "本地推理引擎脚本 30 秒内没有加载完成（网络或缓存异常）",
           "The on-device engine script did not load within 30s (network or cache problem)", "RVC_ENGINE_IMPORT_STALLED"),
@@ -8231,6 +8379,7 @@
   ]);
 
   function hasDeviceFallbackModel(model) {
+    if (model?.collectionId === "eva-device") return Boolean(evaDeviceVoice(model));
     return Boolean(model && model.supportsDevice !== false && Array.isArray(model.chunks) && model.chunks.length > 0);
   }
 
@@ -8916,6 +9065,10 @@
 
   async function runRvcInference() {
     const selectedModel = state.catalog.find((model) => model.id === state.selectedModelId);
+    if (selectedModel?.collectionId === "eva-device" && evaDeviceVoice(selectedModel)) {
+      if (state.inferenceMode !== "local") setInferenceMode("local");
+      return state.audioMode === "song" ? runDeviceSongCover() : runWebRvcInference({ allowLong: true });
+    }
     if (selectedModel?.collectionId === "eva" && !isUsableEvaVoice(selectedModel)) {
       showToast(evaPickerMessage());
       return false;
@@ -10055,7 +10208,7 @@
   // freeze1: a tab left open (or a browser that keeps an old copy of the page)
   // keeps running an old rvc.js. Compare with the published build and reload
   // once onto a cache-busted URL; never while a conversion is running.
-  const RVC_BUILD = "20261209-eva-picker1";
+  const RVC_BUILD = "20261212-eva1";
   async function checkRvcBuild({ reason = "boot" } = {}) {
     let remote = "";
     try {

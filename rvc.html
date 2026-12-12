@@ -195,6 +195,14 @@
               <div id="rvc-school-roster" class="mt-3 text-xs leading-6 text-muted" aria-live="polite"></div>
             </details>
           </div>
+          <section id="rvc-eva-device" class="mt-4" hidden>
+            <p class="text-xs leading-5 text-muted"><span data-rvc-label="Community models. Add a voice to this browser for local conversion and covers.">社区模型，添加到此浏览器后可在本机变声和翻唱。</span>
+              <a href="https://huggingface.co/YASIX/Ayanami_Rei_1995_2007-2009_RVCv2/tree/eaaeaf7f9796919c70a8af225355f9f395eeea29" target="_blank" rel="noopener noreferrer" class="text-brand underline" data-rvc-label="Model source">模型来源</a>
+            </p>
+            <div class="mt-3 grid gap-3 sm:grid-cols-2" data-eva-choices></div>
+            <p class="mt-2 text-xs leading-5 text-muted" role="status" data-eva-status></p>
+            <input type="file" accept=".zip,application/zip" hidden data-eva-file>
+          </section>
           <div id="rvc-model-gallery" class="mt-4 max-h-[32rem] space-y-4 overflow-y-auto pr-1" role="listbox" aria-labelledby="rvc-step-model-label"></div>
           <p id="rvc-model-empty" role="status" aria-live="polite" class="mt-4 hidden rounded-lg border border-line bg-canvas px-4 py-3 text-sm leading-6 text-muted" data-rvc-i18n="modelEmpty">没有找到匹配的角色。换个关键词试试。</p>
           <div id="rvc-trained-models-section" class="mt-5 hidden rounded-xl border border-violet-200 bg-violet-50/50 p-4">
@@ -604,6 +612,6 @@
   <script src="assets/postprep.js?v=20261113-github-move1"></script>
   <script src="assets/rvc-language.js?v=20261004-chorus-2"></script>
   <script src="assets/rvc-schools.js?v=20261004-chorus-2"></script>
-  <script src="assets/rvc.js?v=20261209-eva-picker1"></script>
+  <script src="assets/rvc.js?v=20261212-eva1"></script>
 </body>
 </html>

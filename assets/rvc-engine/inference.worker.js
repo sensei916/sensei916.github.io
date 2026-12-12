@@ -14308,6 +14308,22 @@ const consoleProxy = {
 };
 self.onmessage = async (event) => {
   const { type } = event.data;
+  if (type === "IMPORT_EVA") {
+    try {
+      const { archive, sha256, checkpoint } = event.data;
+      const bytes = await archive.arrayBuffer();
+      const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+      const actual = Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
+      if (actual !== sha256) throw new Error("EVA_CHECKSUM");
+      const weights = unzipSync(new Uint8Array(bytes))[checkpoint];
+      if (!weights) throw new Error("EVA_CHECKPOINT");
+      const { onnxBuffer } = await pthToOnnx(weights);
+      post({ type: "EVA_READY", model: new Blob([onnxBuffer], { type: "application/onnx" }) });
+    } catch (error) {
+      post({ type: "ERROR", error: error.message });
+    }
+    return;
+  }
   if (type === "CANCEL") {
     return;
   }

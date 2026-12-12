@@ -246,14 +246,14 @@ test("RVC page starts neutral and public voices prefer the cloud engine", async 
   assert.match(workerSource, /fMin: 30,/u);
   assert.match(workerSource, /2595 \* Math\.log10\(1 \+ hz \/ 700\)/u);
   assert.match(workerSource, /medianFilterEnabled = options\.medianFilter === true/u);
-  assert.match(client, /rvc-web-runtime\.js\?v=20261114-mobile3/u);
+  assert.match(client, /rvc-web-runtime\.js\?v=20261212-eva1/u);
   assert.match(client, /function preferredCloudOutputFormat\(durationSeconds = 0\)/u);
   assert.match(client, /MOBILE_AUDIO_USER_AGENT/u);
   assert.match(client, /body\.set\("format", outputFormat\)/u);
   assert.match(client, /body\.set\("f0Method", f0Method\)/u);
   assert.match(client, /body\.set\("f0_method", f0Method\)/u);
   assert.match(client, /readCloudAudioBody\(response,/u);
-  assert.match(runtime, /inference\.worker\.js\?v=20261114-mobile3/u);
+  assert.match(runtime, /inference\.worker\.js\?v=20261212-eva1/u);
   assert.match(runtime, /typeof rawWasm === "string"/u);
   assert.match(client, /ort-wasm-simd-threaded\.mjs/u);
   assert.match(client, /ort-wasm-simd-threaded\.wasm/u);
